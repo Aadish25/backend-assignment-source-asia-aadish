@@ -1,17 +1,79 @@
 # Rate-Limited API
 
-This project is a backend assignment implementation of a rate-limited API with:
-- Redis-backed sliding window limiting (atomic Lua script)
-- Async processing via Bull queue
-- Redis-backed per-user stats
+Backend assignment implementation of a rate-limited API using Express, Redis, and Bull queue.
 
-## Why I chose this design
+## Steps to Run the Project
 
-- **Sliding window + Lua**: fixed windows allow bursts near boundaries; sliding window is stricter, and Lua keeps check/update atomic under concurrency.
-- **`202 Accepted` on `/request`**: request processing is queued, so returning `202` is more accurate than pretending work completed synchronously.
-- **Redis as source of truth**: limiter state and stats are stored in one place, which simplifies consistency and horizontal scaling.
+### Option 1: Run Locally
 
-## Project structure
+1. Start Redis:
+  - `docker run --name rl-redis -p 6379:6379 -d redis:7`
+2. Install dependencies:
+  - `npm install`
+3. Create a `.env` file (or export env vars) with:
+  - `PORT=3000`
+  - `REDIS_URL=redis://localhost:6379`
+  - `RATE_LIMIT_MAX=5`
+  - `RATE_LIMIT_WINDOW_MS=60000`
+  - `WORKER_CONCURRENCY=5`
+4. Start the app:
+  - `npm run dev`
+5. Server runs at:
+  - `http://localhost:3000`
+
+### Option 2: Run with Docker Compose
+
+1. Start app + Redis:
+  - `docker compose up --build`
+2. App is available at:
+  - `http://localhost:3001`
+3. Stop containers:
+  - `docker compose down`
+
+### Run Tests
+
+- `npm test`
+- `npx jest tests/request.test.js --runInBand`
+- `npx jest tests/rateLimiter.test.js --runInBand`
+- `npx jest tests/concurrent.test.js --runInBand`
+
+## Design Decisions
+
+1. Sliding window rate limiting with Redis Lua script.
+  - Chosen to avoid bursty behavior at fixed-window boundaries.
+  - Lua script keeps read/write operations atomic under concurrent requests.
+
+2. Queue-based request handling with Bull.
+  - `/request` returns `202 Accepted` because processing is asynchronous.
+  - Helps absorb spikes and keeps API response time stable.
+
+3. Redis as centralized state store.
+  - Rate limiting and per-user stats are maintained in one fast data store.
+  - Supports easier horizontal scaling than in-memory process state.
+
+4. API surface kept minimal.
+  - `POST /request` for incoming work.
+  - `GET /stats?user_id=<id>` for user usage visibility.
+
+## API Endpoints
+
+- `POST /request`
+  - Body: `{ "user_id": "u1", "payload": { ... } }`
+  - Success: `202 { success, request_id, timestamp }`
+  - Rate-limited: `429 { error, code, retryAfter }`
+
+- `GET /stats?user_id=u1`
+  - Response: `200 { user_id, total_requests, requests_last_minute, first_seen, last_seen }`
+
+## What I Would Improve with More Time
+
+1. Add end-to-end integration tests with real Redis and worker processes in Docker.
+2. Add per-request status tracking endpoint by `request_id` (queued, processing, done, failed).
+3. Add observability: structured logs, queue metrics, and alerts on rejection/error rates.
+4. Add resilience features: retry/backoff policy tuning, dead-letter queue strategy, and idempotency handling.
+5. Harden deployment: health checks, graceful shutdown improvements, and autoscaling-friendly worker setup.
+
+## Project Structure
 
 ```text
 src/
@@ -25,67 +87,18 @@ src/
 tests/
 ```
 
-## Environment variables
-
-Copy `.env.example` to `.env` and set:
-- `PORT`
-- `REDIS_URL`
-- `RATE_LIMIT_MAX`
-- `RATE_LIMIT_WINDOW_MS`
-- `WORKER_CONCURRENCY` (optional, defaults to `5`)
-
-## Local run
-
-1. Start Redis (Docker example):
-   - `docker run --name rl-redis -p 6379:6379 -d redis:7`
-2. Install dependencies:
-   - `npm install`
-3. Run app:
-   - `npm run dev`
-
-## API endpoints
-
-- `POST /request`
-  - body: `{ "user_id": "u1", "payload": { ... } }`
-  - success: `202 { success, request_id, timestamp }`
-  - rate limit: `429 { error, code, retryAfter }`
-
-- `GET /stats?user_id=u1`
-  - `200 { user_id, total_requests, requests_last_minute, first_seen, last_seen }`
-
-## Test commands
-
-- `npm test`
-- `npx jest tests/request.test.js --runInBand`
-- `npx jest tests/rateLimiter.test.js --runInBand`
-- `npx jest tests/concurrent.test.js --runInBand`
-
-## Run with Docker Compose
-
-- Start app + Redis:
-  - `docker compose up --build`
-- App URL:
-  - `http://localhost:3001`
-- Stop:
-  - `docker compose down`
-
-## Azure deployment workflow
+## Azure Deployment Workflow
 
 GitHub Actions workflow file: `azure/azure-deploy.yml`
 
-It runs on push to `main` and does:
-- login to Azure
-- login to ACR
-- build and push image
-- deploy image to Azure Web App
+Runs on push to `main` and performs:
+- Azure login
+- ACR login
+- image build and push
+- Azure Web App deployment
 
 Required repository secrets:
 - `AZURE_CREDENTIALS`
 - `ACR_NAME`
 - `ACR_LOGIN_SERVER`
 - `AZURE_WEBAPP_NAME`
-
-## Tradeoffs and next improvements
-
-- Current test suites mock Redis/Bull for determinism; a next step would be a dockerized integration suite that uses real Redis and queue workers.
-- Stats currently expose only core counters and timestamps; production-ready version could include job status tracking by `request_id`.
