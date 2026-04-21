@@ -1,0 +1,22 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rate-limited-api-app
+    ports:
+      - "3001:3000"
+    environment:
+      PORT: 3000
+      REDIS_URL: redis://redis:6379
+      RATE_LIMIT_MAX: 5
+      RATE_LIMIT_WINDOW_MS: 60000
+      WORKER_CONCURRENCY: 5
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: rate-limited-api-redis
+    restart: unless-stopped

@@ -1,0 +1,30 @@
+{
+  "name": "rate-limited-api",
+  "version": "1.0.0",
+  "description": "Rate-limited API with Redis and Bull",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "jest --runInBand --passWithNoTests"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "jest": "^30.3.0",
+    "nodemon": "^3.1.14",
+    "supertest": "^7.2.2"
+  },
+  "dependencies": {
+    "bull": "^4.16.5",
+    "dotenv": "^17.4.2",
+    "express": "^4.22.1",
+    "express-async-errors": "^3.1.1",
+    "ioredis": "^5.10.1"
+  },
+  "jest": {
+    "testEnvironment": "node"
+  }
+}
